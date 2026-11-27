@@ -1,0 +1,21 @@
+{
+  "title": "야경 - TOUCHED",
+  "source": "Guitar chord chart PDF supplied by the owner (measures 5-48, first pass before the repeat)",
+  "bpm": 105,
+  "beats_per_bar": 4,
+  "first_bar": 5,
+  "first_bar_time": 12.69,
+  "bars": [
+    "G", "G/F", "C/E", "Eb",
+    "G", "G/F", "C/E", "Eb Dsus4",
+    "G", "F", "Em", "Cm",
+    "G", "F", "Em", "Cm",
+    "G F", "C Eb", "G F", "Eb D",
+    "G", "D/F#", "F", "C",
+    "G", "D/F#", "F", "C Eb",
+    "G", "G/F", "C/E", "Eb Dsus4",
+    "G", "F", "Em", "Cm",
+    "G", "F", "Em", "Cm",
+    "G F", "C/E Eb", "G F", "N"
+  ]
+}

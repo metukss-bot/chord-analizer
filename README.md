@@ -14,6 +14,7 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 python -m chordengine.analyze 노래.mp3 > result.json   # 코드 목록은 화면에, JSON은 파일로
 python -m tests.evaluate                               # 합성 음원 정확도 테스트
+python -m tests.real_song 야경.mp3 tests/data/yagyeong.json -v   # 실제 곡과 악보 비교 (음원은 저장소에 없음)
 ```
 
 ## 엔진 동작 방식
