@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>코드담기 웹 접속 안내</title>
+<link rel="icon" href="/favicon.png">
+<style>
+:root { --bg: #F3F4F8; --card: #fff; --line: #E6E8EF; --text: #1D2130; --sub: #7B8194; --accent: #3D4ED8; --soft: #E9ECFD; }
+@media (prefers-color-scheme: dark) { :root { --bg: #111318; --card: #1B1E26; --line: #2A2E39; --text: #EDEFF5; --sub: #9298A8; --accent: #6574F0; --soft: #252B4A; } }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: "Malgun Gothic", -apple-system, sans-serif; }
+.wrap { max-width: 900px; margin: 0 auto; padding: 28px 16px 40px; }
+h1 { font-size: 24px; margin: 0 0 4px; } .sub { color: var(--sub); margin: 0 0 20px; }
+.code { font-size: 40px; font-weight: 800; letter-spacing: 8px; color: var(--accent); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+.card h2 { font-size: 17px; margin: 0 0 4px; } .card p { color: var(--sub); font-size: 14px; margin: 0 0 10px; }
+.card img { width: 200px; height: 200px; display: block; margin: 8px auto; background: #fff; border-radius: 8px; }
+.url { font-family: Consolas, monospace; font-size: 18px; font-weight: 700; text-align: center; background: var(--soft); padding: 8px; border-radius: 8px; word-break: break-all; }
+ol { padding-left: 20px; } li { margin: 4px 0; } .note { color: var(--sub); font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>코드담기 웹 서버가 켜졌어요</h1>
+  <p class="sub">아이폰 카메라로 아래 QR 코드를 찍으면 사파리에서 바로 열리고 접속까지 됩니다. 이 PC 와 검은 서버 창은 켜 두세요.</p>
+  <div class="card" style="margin-bottom:14px">
+    <b>접속 번호</b> <span class="note">(주소로 직접 들어갈 때 한 번만 넣으면 됩니다)</span>
+    <div class="code" id="code">······</div>
+  </div>
+  <div class="cards" id="cards"></div>
+  <div class="card" style="margin-top:14px">
+    <h2>아이폰 홈 화면에 앱처럼 두기</h2>
+    <ol>
+      <li>아이폰 사파리에서 코드담기가 열리면 아래쪽 <b>공유 버튼(□↑)</b> 을 누릅니다.</li>
+      <li><b>홈 화면에 추가</b> → <b>추가</b>. 이제 홈 화면의 ♪ 코드담기 아이콘으로 바로 켭니다.</li>
+    </ol>
+    <p class="note">받은 파일은 이 PC 의 <b id="folder"></b> 폴더에도 저장됩니다.</p>
+  </div>
+</div>
+<script>
+fetch("/api/connect").then(r => r.json()).then(d => {
+  document.getElementById("code").textContent = d.code;
+  document.getElementById("folder").textContent = d.folder;
+  const box = document.getElementById("cards");
+  if (!d.addresses.length) box.innerHTML = `<div class="card"><h2>네트워크 주소를 찾지 못했어요</h2><p>PC 가 와이파이나 랜선으로 인터넷에 연결돼 있는지 확인하고 서버를 다시 켜 주세요.</p></div>`;
+  let hasTail = false;
+  for (const a of d.addresses) {
+    const home = a.kind === "home"; if (!home) hasTail = true;
+    const div = document.createElement("div"); div.className = "card";
+    div.innerHTML = `<h2>${home ? "집에서 (같은 와이파이)" : "밖에서 (Tailscale)"}</h2>
+      <p>${home ? "아이폰이 이 PC 와 같은 와이파이에 연결돼 있을 때" : "아이폰에서 Tailscale 이 켜져 있으면 LTE/5G 로도 접속돼요"}</p>
+      <img src="/qr.png?t=${encodeURIComponent(a.login)}" alt="QR" onerror="this.style.display='none'">
+      <div class="url">${a.url}</div>`;
+    box.appendChild(div);
+  }
+  if (!hasTail) {
+    const div = document.createElement("div"); div.className = "card";
+    div.innerHTML = `<h2>밖에서도 쓰고 싶다면</h2><p>무료 프로그램 <b>Tailscale</b> 을 이 PC 와 아이폰에 설치하고 같은 계정으로 로그인한 뒤 서버를 다시 켜면, 여기에 밖에서 쓰는 주소와 QR 코드가 생겨요. 자세한 방법은 사용법.md 를 보세요.</p>`;
+    box.appendChild(div);
+  }
+});
+</script>
+</body>
+</html>

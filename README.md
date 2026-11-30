@@ -6,6 +6,9 @@
 - `engine/` — 코드 인식 엔진 (Python). 음원 → 시간별 코드, 키, BPM.
 - `windows/` — 윈도우용 앱 **코드담기** (유튜브 MP3/MP4 받기 + 코드 분석 + 재생하며 코드 보기).
   사용법은 `windows/사용법.md`, 배포 zip 은 `python windows/build_zip.py 코드담기.zip`.
+- `web/` — 아이폰(사파리)용 **코드담기 웹**. 집 윈도우 PC 에서 `server.py` 를 켜 두면 아이폰이 같은 와이파이
+  (또는 Tailscale)로 접속해 받기·코드 분석·재생을 합니다. 사용법은 `web/사용법.md`,
+  배포 zip 은 `python web/build_zip.py 코드담기-아이폰웹.zip`.
 - `server/` — (2단계) 분석 서버
 - `app/` — (3단계) 안드로이드 앱
 
