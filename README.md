@@ -6,6 +6,8 @@
 - `engine/` — 코드 인식 엔진 (Python). 음원 → 시간별 코드, 키, BPM.
 - `windows/` — 윈도우용 앱 **코드담기** (유튜브 MP3/MP4 받기 + 코드 분석 + 재생하며 코드 보기).
   사용법은 `windows/사용법.md`, 배포 zip 은 `python windows/build_zip.py 코드담기.zip`.
+- `android-tube/` — 안드로이드용 **튜브담기** (유튜브 MP3/MP4 다운로더만, 코드 분석 없음).
+  APK: https://github.com/metukss-bot/chord-analizer/releases/download/tubedamgi/tubedamgi.apk
 - `server/` — (2단계) 분석 서버
 - `app/` — (3단계) 안드로이드 앱
 
