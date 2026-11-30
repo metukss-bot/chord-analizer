@@ -1,0 +1,50 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  pull_request:
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Engine tests (chord recognition on the JVM)
+        run: ./gradlew --no-daemon :engine:test
+      - name: Build APK
+        run: ./gradlew --no-daemon :app:assembleRelease
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk codedamgi.apk && ls -la codedamgi.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codedamgi-apk
+          path: android/codedamgi.apk
+      # A release per pushed build, so the APK can be downloaded on a phone without logging in:
+      # https://github.com/<owner>/<repo>/releases/latest/download/codedamgi.apk
+      - name: Publish release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: 코드담기 0.1.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          make_latest: "true"
+          files: android/codedamgi.apk
+          body: |
+            코드담기 안드로이드 앱 (브랜치 ${{ github.ref_name }}, 커밋 ${{ github.sha }})
+            폰에서 codedamgi.apk 를 눌러 받은 뒤 설치하세요.
