@@ -1,0 +1,19 @@
+{
+ "title": "태양물고기 - 윤하",
+ "source": "기타 악보 PDF (태양물고기.pdf, 1쪽짜리 인트로), 맨 윗줄 원키(A) 코드, m1-8",
+ "bpm": 94.705,
+ "beats_per_bar": 4,
+ "first_bar": 1,
+ "bars": [
+  "A",
+  "F#m7",
+  "C#m7",
+  "D Esus4",
+  "A",
+  "F#m7",
+  "C#m7",
+  "D Esus4"
+ ],
+ "first_bar_time": 0.55,
+ "audio": "https://www.youtube.com/watch?v=r6a1lG2AlhE"
+}

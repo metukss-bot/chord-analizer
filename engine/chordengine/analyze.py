@@ -41,10 +41,29 @@ PARAMS = {
     "treble_fmin": "C3",     # lowest note used for chord identity
     "tone_bass_w": 0.0,      # bass note is any chord tone
     "root_bass_w": 0.15,     # bass note is the root
-    "slash_min": 0.6,        # bass strength needed to print an inversion (C/E)
     "slash_tone_w": 0.4,     # weight of the foreign bass note in a slash template
     "slash_prior": -0.08,    # slash chords (G/F) must beat plain chords clearly
+    "slash_foreign_min": 0.6,  # bass strength for a non-chord-tone bass (G/F)
+    "min_segment": 0.45,     # shorter chords are merged into the previous one (s)
 }
+# BTC backend (transformer chord model, see chordengine/btc.py). Values chosen on the
+# 18 charted songs in tests/data (python -m tests.real_songs <audio dir>).
+BTC_PARAMS = {
+    "btc_model": "large",    # "large" (170 chords) or "majmin" (25)
+    "btc_full_vocab": False,  # False folds 6ths, dim7, aug, sus2 into plain chords
+    "btc_sharpen": 1.0,      # scale on log-probabilities before smoothing
+    "btc_stay": 0.85,        # Viterbi self-transition probability
+    "btc_majmin_w": 0.5,     # weight of the major/minor model's vote (ensemble)
+    # Slash chords come from our bass line. slash_mode: "any" bass note, "tone"
+    # (inversions such as C/E only) or "off"; slash_min: bass strength needed;
+    # slash_root_max: the root must be this weak in the bass.
+    "slash_mode": "tone",
+    "slash_min": 0.8,
+    "slash_root_max": 0.3,
+}
+PARAMS.update(BTC_PARAMS)
+# The template backend keeps its original slash rule.
+CLASSIC_SLASH = {"slash_mode": "any", "slash_min": 0.6, "slash_root_max": 0.5}
 
 # Krumhansl-Kessler key profiles.
 _MAJOR_PROFILE = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
@@ -169,14 +188,9 @@ def estimate_key(chroma: np.ndarray) -> str:
     return best
 
 
-def analyze_signal(y: np.ndarray, sr: int = SR) -> Analysis:
-    duration = len(y) / sr
-    y_harm, y_perc = librosa.effects.hpss(y)
-
+def _beat_grid(y_perc: np.ndarray, sr: int, n_frames: int):
     tempo, beat_frames = librosa.beat.beat_track(y=y_perc, sr=sr, hop_length=HOP)
     bpm = float(np.atleast_1d(tempo)[0])
-    n_frames = 1 + len(y) // HOP
-
     # Half-beat grid; fall back to a fixed 0.25 s grid if beat tracking fails.
     if len(beat_frames) >= 4:
         beats = np.asarray(beat_frames)
@@ -184,7 +198,29 @@ def analyze_signal(y: np.ndarray, sr: int = SR) -> Analysis:
         grid = np.unique(np.concatenate([[0], beats, mids]))
     else:
         grid = np.arange(0, n_frames, max(1, int(0.25 * sr / HOP)))
-    grid = grid[grid < n_frames]
+    return bpm, beat_frames, grid[grid < n_frames]
+
+
+def btc_available() -> bool:
+    try:
+        import torch  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def extract_features(y: np.ndarray, sr: int = SR, backend: str = "auto") -> dict:
+    """Everything the decoder needs; kept apart so tuning can reuse it.
+
+    backend: "btc" (transformer model, needs torch), "classic" (chroma templates)
+    or "auto" (btc when torch is installed).
+    """
+    if backend == "auto":
+        backend = "btc" if btc_available() else "classic"
+    duration = len(y) / sr
+    y_harm, y_perc = librosa.effects.hpss(y)
+    n_frames = 1 + len(y) // HOP
+    bpm, beat_frames, grid = _beat_grid(y_perc, sr, n_frames)
 
     # Treble (C3 and up) decides the chord; bass (E1-E3) decides the bass note.
     # Keeping them apart stops a moving bass line (G -> G/F -> C/E) from being
@@ -198,64 +234,170 @@ def analyze_signal(y: np.ndarray, sr: int = SR) -> Analysis:
         bins_per_octave=36,
     )
     rms = librosa.feature.rms(y=y_harm, hop_length=HOP)[0]
-
     n = min(chroma.shape[1], bass.shape[1], len(rms))
-    chroma, bass, rms = chroma[:, :n], bass[:, :n], rms[:n]
-    grid = grid[grid < n]
+    feats = {
+        "backend": backend, "duration": duration, "bpm": bpm, "sr": sr,
+        "beat_frames": np.asarray(beat_frames), "grid": grid[grid < n],
+        "chroma": chroma[:, :n], "bass": bass[:, :n], "rms": rms[:n],
+    }
+    if backend == "btc":
+        from chordengine import btc
+        feats["btc"] = {kind: btc.frame_log_probs(y, sr, kind=kind) for kind in ("large", "majmin")}
+    return feats
 
+
+# BTC quality -> (our label suffix, simpler suffix used when btc_full_vocab is off)
+_BTC_QUALITY = {
+    "maj": ("", ""), "min": ("m", "m"), "7": ("7", "7"), "maj7": ("maj7", "maj7"),
+    "min7": ("m7", "m7"), "sus4": ("sus4", "sus4"), "sus2": ("sus2", ""), "maj6": ("6", ""),
+    "min6": ("m6", "m"), "dim": ("dim", "dim"), "aug": ("aug", ""), "dim7": ("dim7", "dim"),
+    "hdim7": ("m7b5", "m7b5"), "minmaj7": ("mmaj7", "m"),
+}
+
+
+def _btc_states(kind: str):
+    """-> (labels, roots, matrix summing BTC classes into our states)."""
+    from chordengine import btc
+    vocab = btc.vocabulary(kind)
+    full = PARAMS["btc_full_vocab"]
+    labels, roots, cols, index = [], [], [], {}
+    for k, (root, q) in enumerate(vocab):
+        if root is None:
+            lab, r = NO_CHORD, -1
+        else:
+            lab, r = NOTE_NAMES[root] + _BTC_QUALITY[q][0 if full else 1], root
+        if lab not in index:
+            index[lab] = len(labels)
+            labels.append(lab)
+            roots.append(r)
+            cols.append([])
+        cols[index[lab]].append(k)
+    m = np.zeros((len(vocab), len(labels)))
+    for j, ks in enumerate(cols):
+        m[ks, j] = 1.0
+    return labels, np.array(roots), m
+
+
+def _family_matrix(labels, roots):
+    """Map each state onto the 25 major/minor classes of the small BTC model."""
+    m = np.zeros((25, len(labels)))
+    for j, (lab, r) in enumerate(zip(labels, roots)):
+        if r < 0:
+            m[24, j] = 1.0
+        else:
+            q = lab[len(NOTE_NAMES[r]):]
+            minor = (q.startswith("m") and not q.startswith("maj")) or q.startswith("dim")
+            m[2 * r + int(minor), j] = 1.0
+    return m
+
+
+def _btc_scores(feats: dict, times: np.ndarray, bounds: np.ndarray):
+    """Average BTC chord probabilities over each grid step -> (labels, roots, log-scores)."""
+    from chordengine import btc
+    kind = PARAMS["btc_model"]
+    lp = feats["btc"][kind]
+    labels, roots, m = _btc_states(kind)
+    p = np.exp(lp) @ m                                      # (model frames, states)
+    w = PARAMS["btc_majmin_w"]
+    if w and kind == "large":
+        pm = np.exp(feats["btc"]["majmin"])[:len(p)] @ _family_matrix(labels, roots)
+        p = np.exp((np.log(p + 1e-6) + w * np.log(pm + 1e-6)) / (1 + w))
+    centers = (np.arange(len(p)) + 0.5) * btc.FRAME_SEC
+    idx = np.clip(np.searchsorted(centers, bounds), 0, len(p))
+    cs = np.vstack([np.zeros((1, p.shape[1])), np.cumsum(p, axis=0)])
+    out = np.zeros((len(times), p.shape[1]))
+    for i in range(len(times)):
+        a, b = idx[i], idx[i + 1]
+        if b <= a:  # step shorter than a model frame: use the nearest frame
+            a = min(int(np.searchsorted(centers, times[i])), len(p) - 1)
+            b = a + 1
+        out[i] = (cs[b] - cs[a]) / (b - a)
+    return labels, roots, np.log(out.T + 1e-6)
+
+
+def _is_chord_tone(label: str, root: int, pc: int) -> bool:
+    q = label[len(NOTE_NAMES[root]):]
+    third = 3 if (q.startswith("m") and not q.startswith("maj")) or q.startswith("dim") else 4
+    tones = {0, third, 7}
+    if "7" in q:
+        tones.add(11 if "maj7" in q else 10)
+    if q.startswith("sus4"):
+        tones = {0, 5, 7}
+    return (pc - root) % 12 in tones
+
+
+def decode(feats: dict) -> Analysis:
+    sr, duration, grid = feats["sr"], feats["duration"], feats["grid"]
+    chroma, bass, rms = feats["chroma"], feats["bass"], feats["rms"]
     sync = librosa.util.sync(chroma, grid, aggregate=np.median)
     bass_sync = librosa.util.sync(bass, grid, aggregate=np.median)
     rms_sync = librosa.util.sync(rms[np.newaxis], grid, aggregate=np.mean)[0]
-
-    norm = np.linalg.norm(sync, axis=0, keepdims=True) + 1e-9
-    sim = TEMPLATES @ (sync / norm)                        # (n_chords, n_steps)
     bass_norm = bass_sync / (bass_sync.max(axis=0, keepdims=True) + 1e-9)
-    # A bass note that is any chord tone supports the chord (inversions are fine);
-    # the root gets a little extra.
-    tone_support = (TONE_MASKS @ bass_norm) / TONE_MASKS.sum(axis=1, keepdims=True)
-    sim = (sim + PARAMS["tone_bass_w"] * tone_support + PARAMS["root_bass_w"] * bass_norm[BASSES]
-           + PRIORS[:, None])
-
-    # "N" (no chord) for silent steps.
-    silence = rms_sync < 0.05 * (np.percentile(rms_sync, 95) + 1e-9)
-    n_score = np.where(silence, 1.5, 0.0)
-    all_scores = np.vstack([sim, n_score[None, :]]) * 12.0   # sharpen
-    labels = LABELS + [NO_CHORD]
-
-    path = _viterbi(all_scores, stay=0.85)
-    bass_path = _viterbi(bass_norm * 6.0, stay=0.8)
-
     times = librosa.frames_to_time(grid, sr=sr, hop_length=HOP)
     bounds = np.append(times, duration)
+
+    if feats["backend"] == "btc":
+        labels, state_roots, scores = _btc_scores(feats, times, bounds)
+        path = _viterbi(scores * PARAMS["btc_sharpen"], stay=PARAMS["btc_stay"])
+    else:
+        norm = np.linalg.norm(sync, axis=0, keepdims=True) + 1e-9
+        sim = TEMPLATES @ (sync / norm)                        # (n_chords, n_steps)
+        # A bass note that is any chord tone supports the chord (inversions are fine);
+        # the root gets a little extra.
+        tone_support = (TONE_MASKS @ bass_norm) / TONE_MASKS.sum(axis=1, keepdims=True)
+        sim = (sim + PARAMS["tone_bass_w"] * tone_support + PARAMS["root_bass_w"] * bass_norm[BASSES]
+               + PRIORS[:, None])
+        # "N" (no chord) for silent steps.
+        silence = rms_sync < 0.05 * (np.percentile(rms_sync, 95) + 1e-9)
+        n_score = np.where(silence, 1.5, 0.0)
+        all_scores = np.vstack([sim, n_score[None, :]]) * 12.0   # sharpen
+        labels = LABELS + [NO_CHORD]
+        state_roots = np.append(ROOTS, -1)
+        path = _viterbi(all_scores, stay=0.85)
+
+    bass_path = _viterbi(bass_norm * 6.0, stay=0.8)
+    sp = PARAMS if feats["backend"] == "btc" else {**PARAMS, **CLASSIC_SLASH}
     segments: list[ChordSegment] = []
     for i, state in enumerate(path):
         label = labels[state]
+        root = int(state_roots[state])
         if label != NO_CHORD and "/" not in label:
             b = int(bass_path[i])
             # Slash chord when the bass clearly sits on a note other than the root.
-            if b != ROOTS[state] and bass_norm[b, i] > PARAMS["slash_min"] and bass_norm[ROOTS[state], i] < 0.5:
+            # Inversions (C/E) need a clear bass; a foreign bass note (G/F) needs more.
+            mode, need, root_max = (sp["slash_mode"], sp["slash_min"], sp["slash_root_max"])
+            if not _is_chord_tone(label, root, b):
+                need = max(need, PARAMS["slash_foreign_min"])
+            if (mode != "off" and b != root and bass_norm[b, i] > need
+                    and bass_norm[root, i] < root_max
+                    and (mode == "any" or _is_chord_tone(label, root, b))):
                 label = f"{label}/{NOTE_NAMES[b]}"
         start, end = float(bounds[i]), float(bounds[i + 1])
         if segments and segments[-1].chord == label:
             segments[-1].end = end
         else:
             segments.append(ChordSegment(start, end, label))
-    segments = _absorb_blips(segments)
+    segments = _absorb_blips(segments, PARAMS["min_segment"])
 
-    beat_times = librosa.frames_to_time(beat_frames, sr=sr, hop_length=HOP).tolist()
-    return Analysis(duration, bpm, estimate_key(chroma), beat_times, segments)
+    beat_times = librosa.frames_to_time(feats["beat_frames"], sr=sr, hop_length=HOP).tolist()
+    return Analysis(duration, feats["bpm"], estimate_key(chroma), beat_times, segments)
 
 
-def analyze_file(path: str) -> Analysis:
+def analyze_signal(y: np.ndarray, sr: int = SR, backend: str = "auto") -> Analysis:
+    return decode(extract_features(y, sr, backend))
+
+
+def analyze_file(path: str, backend: str = "auto") -> Analysis:
     y, sr = librosa.load(path, sr=SR, mono=True)
-    return analyze_signal(y, sr)
+    return analyze_signal(y, sr, backend)
 
 
 def main() -> None:
-    if len(sys.argv) != 2:
-        print("usage: python -m chordengine.analyze <audio file>", file=sys.stderr)
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if len(args) != 1:
+        print("usage: python -m chordengine.analyze <audio file> [--classic]", file=sys.stderr)
         sys.exit(2)
-    result = analyze_file(sys.argv[1])
+    result = analyze_file(args[0], backend="classic" if "--classic" in sys.argv else "auto")
     print(f"key={result.key}  bpm={result.bpm:.0f}  duration={result.duration:.1f}s", file=sys.stderr)
     for c in result.chords:
         m, s = divmod(c.start, 60)

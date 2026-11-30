@@ -8,6 +8,8 @@ Metrics (time-weighted, like MIREX):
 
 from __future__ import annotations
 
+import sys
+
 import numpy as np
 
 from chordengine.analyze import analyze_signal
@@ -66,7 +68,7 @@ def main():
     for i, (name, prog, bpm) in enumerate(CASES):
         bpc = 2 if "2 beats" in name else 4
         y, truth = make_song(prog, bpm, beats_per_chord=bpc, seed=i)
-        res = analyze_signal(y, SR)
+        res = analyze_signal(y, SR, backend="classic" if "--classic" in sys.argv else "auto")
         pred = [(c.start, c.end, c.chord) for c in res.chords]
         r, m, x = score(truth, pred, res.duration)
         rows.append((name, r, m, x, res.key, res.bpm, bpm))
