@@ -1231,6 +1231,10 @@ class App:
         self.player_view.open(it)
 
     def show_list(self):
+        # 목록 화면에서는 노래가 나오지 않게: 돌아올 때 멈춥니다 (위치는 기억).
+        if self.player.playing:
+            self.player.pause()
+            self.player_view.update_play_btn()
         self.player_view.hide()
         self.list_page.pack(fill="both", expand=True)
         self.update_now_playing()
@@ -1772,7 +1776,8 @@ class PlayerView:
         self.t_total.configure(text=fmt_clock(self.player.duration))
         if self.player.silent:
             self.app.show_toast("소리 장치를 열지 못해 소리 없이 코드만 진행합니다.", DANGER, 8000)
-        self.player.play()
+        if self.shown:  # 그사이 목록으로 돌아갔으면 재생하지 않음
+            self.player.play()
         self.update_play_btn()
 
     def load_chords(self):
