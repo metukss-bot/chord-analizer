@@ -1664,7 +1664,7 @@ class PlayerView:
         self.lane.pack(fill="x")
         self.lane.bind("<Button-1>", self.lane_click)
 
-        # 전체 코드표 (보기 전용: 눌러도 재생 위치가 바뀌지 않음)
+        # 전체 코드표 (누르면 그 위치로)
         sheet_card = tk.Frame(self.page, bg=CARD, highlightthickness=1, highlightbackground=LINE)
         sheet_card.pack(fill="both", expand=True, padx=18, pady=12)
         self.sheet = tk.Canvas(sheet_card, bg=CARD, highlightthickness=0, bd=0)
@@ -1818,10 +1818,11 @@ class PlayerView:
         self.cells = []
         self.hl = -1
         for i, c in enumerate(self.chords):
-            cell = tk.Label(self.grid, bg=CARD, fg=TEXT, font=self.f_cell,
+            cell = tk.Label(self.grid, bg=CARD, fg=TEXT, font=self.f_cell, cursor="hand2",
                             text=show_chord(transpose(c["chord"], self.shift, self.key())),
                             width=7, pady=6, highlightthickness=1, highlightbackground=LINE)
             cell.grid(row=i // self.COLS, column=i % self.COLS, padx=3, pady=3, sticky="nsew")
+            cell.bind("<Button-1>", lambda e, t=c["start"]: self.seek_to(t))
             cell.bind("<Enter>", lambda e: self.app.set_wheel(self.sheet, self.grid))
             self.cells.append(cell)
         for col in range(self.COLS):
