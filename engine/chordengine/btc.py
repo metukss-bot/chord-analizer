@@ -30,7 +30,7 @@ TIMESTEP = 108
 INST_LEN = 10.0                       # seconds per CQT chunk, as in training
 FRAME_SEC = INST_LEN / TIMESTEP       # ~0.0926 s per model frame
 
-_URL = "https://github.com/jayg996/BTC-ISMIR19/raw/master/test/{}"
+_URL = "https://raw.githubusercontent.com/jayg996/BTC-ISMIR19/master/test/{}"
 MODELS = {"large": ("btc_model_large_voca.pt", 170), "majmin": ("btc_model.pt", 25)}
 
 _ROOTS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]

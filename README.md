@@ -4,6 +4,8 @@
 
 ## 구성
 - `engine/` — 코드 인식 엔진 (Python). 음원 → 시간별 코드, 키, BPM.
+- `windows/` — 윈도우용 앱 **코드담기** (유튜브 MP3/MP4 받기 + 코드 분석 + 재생하며 코드 보기).
+  사용법은 `windows/사용법.md`, 배포 zip 은 `python windows/build_zip.py 코드담기.zip`.
 - `server/` — (2단계) 분석 서버
 - `app/` — (3단계) 안드로이드 앱
 
@@ -33,3 +35,10 @@ python -m chordengine.analyze 노래.mp3 --classic        # BTC 없이 예전 �
 소유자 악보 PDF 에서 곡마다 앞부분 8~37마디를 옮겨 적고, 유튜브 음원에 맞춰 시작 시간과 템포를 찾았습니다
 (fit_chart: 코드 엔진이 아니라 악보 코드의 음 구성과 음원 크로마가 가장 잘 맞는 위치). 0.05초 단위 시간 가중 채점.
 18곡 평균: 예전 방식 근음 63.2% / 완전 일치 28.7% → BTC 결합 근음 84.4% / 완전 일치 53.8%.
+
+## 윈도우 앱 (windows/)
+`코드담기 실행.bat` 이 `%LOCALAPPDATA%\ChordDamgi\venv` 에 필요한 패키지를 설치하고 `chord_app.py`(Tkinter)를 띄웁니다.
+- 받기: 튜브담기(yt-dlp) 그대로. 받은 곡과 `내 파일 넣기` 로 넣은 곡은 `analyze_worker.py` 를 따로 프로세스로 돌려
+  분석하고 결과를 `ChordDamgi\chords\<id>.json` 에 저장합니다 (torch 가 없거나 모델을 못 받으면 예전 방식).
+- 재생: ffmpeg 로 44.1kHz 로 풀어 sounddevice 로 내보내고, 내보낸 샘플 수(출력 지연 보정)로 현재 위치를 계산해
+  지금/다음 코드, 흐르는 코드 막대, 코드표를 맞춥니다. 조옮김은 곡마다 저장.
