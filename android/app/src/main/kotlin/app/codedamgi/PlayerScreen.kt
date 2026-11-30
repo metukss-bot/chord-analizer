@@ -64,6 +64,15 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import chordengine.ChordSegment
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -216,6 +225,8 @@ private fun ChordPanel(chords: List<ChordSegment>, key: String, t: Double, shift
         Text("키 ${transpose(key.removeSuffix("m"), shift)}${if (key.endsWith("m")) "m" else ""}",
             fontSize = 12.sp, color = Color.Gray, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
 
+        ChordLane(chords, t, cur, shift, onSeek)
+
         val grid = rememberLazyGridState()
         LaunchedEffect(cur) {
             val visible = grid.layoutInfo.visibleItemsInfo
@@ -243,5 +254,63 @@ private fun ChordPanel(chords: List<ChordSegment>, key: String, t: Double, shift
                 }
             }
         }
+    }
+}
+
+/**
+ * Scrolling chord timeline (same idea as the Windows app): each block is as wide as the chord
+ * lasts, the red playhead sits at 25% of the width and the blocks slide left while playing.
+ * Tap a block to jump there.
+ */
+@Composable
+private fun ChordLane(chords: List<ChordSegment>, t: Double, cur: Int, shift: Int, onSeek: (Double) -> Unit) {
+    val measurer = rememberTextMeasurer()
+    val pps = 70.dp            // width of one second
+    val label = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold)
+    val currentT by androidx.compose.runtime.rememberUpdatedState(t)
+    Canvas(
+        Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp, vertical = 4.dp)
+            .background(Color.White, RoundedCornerShape(10.dp))
+            .border(1.dp, Color(0xFFE0E3EA), RoundedCornerShape(10.dp))
+            .pointerInput(chords) {
+                detectTapGestures { pos ->
+                    val x0 = size.width * 0.25f
+                    onSeek((currentT + (pos.x - x0) / pps.toPx()).coerceAtLeast(0.0))
+                }
+            },
+    ) {
+        val w = size.width
+        val h = size.height
+        val px = pps.toPx()
+        val x0 = w * 0.25f
+        val tLeft = t - x0 / px
+        val tRight = t + (w - x0) / px
+        val top = 6.dp.toPx()
+        val bh = h - 2 * top
+        chords.forEachIndexed { k, c ->
+            if (c.end < tLeft || c.start > tRight) return@forEachIndexed
+            val xa = (x0 + (c.start - t) * px).toFloat()
+            val xb = (x0 + (c.end - t) * px).toFloat()
+            val active = k == cur
+            val blank = c.chord == "N"
+            val fill = when {
+                active -> Accent
+                blank -> Color(0xFFF1F2F6)
+                k % 2 == 1 -> Color(0xFFEEF1FE)
+                else -> Color(0xFFDFE4FB)
+            }
+            drawRoundRect(fill, Offset(xa + 1.5f, top), Size((xb - xa - 3f).coerceAtLeast(1f), bh),
+                cornerRadius = CornerRadius(6.dp.toPx()))
+            if (!blank && xb - xa > 26.dp.toPx()) {
+                val text = measurer.measure(displayChord(transpose(c.chord, shift)),
+                    label.copy(color = if (active) Color.White else Color(0xFF1C1F2A)))
+                val pad = 8.dp.toPx()
+                // keep the current chord's name readable while its block slides past the playhead
+                val cx = if (xa < x0 && x0 < xb) maxOf(xa + pad, minOf(x0 + pad, xb - text.size.width - pad)) else xa + pad
+                if (cx + text.size.width <= xb + 2f)
+                    drawText(text, topLeft = Offset(cx, (h - text.size.height) / 2f))
+            }
+        }
+        drawLine(Color(0xFFE53935), Offset(x0, 2f), Offset(x0, h - 2f), strokeWidth = 2.dp.toPx())
     }
 }
