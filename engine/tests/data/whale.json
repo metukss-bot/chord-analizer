@@ -1,0 +1,31 @@
+{
+ "title": "흰수염고래 - QWER (원곡 YB)",
+ "source": "기타 TAB 악보 PDF (흰수염고래[TAB].pdf, HARU), m1-20",
+ "bpm": 88.44,
+ "beats_per_bar": 4,
+ "first_bar": 1,
+ "bars": [
+  "G",
+  "Gsus4 G G G",
+  "G",
+  "Gsus4 G G G",
+  "G",
+  "Gsus4 G G G",
+  "Dm",
+  "Dm",
+  "C",
+  "G/B",
+  "A",
+  "Dsus4 D D D",
+  "G",
+  "Gsus4 G G G",
+  "Dm",
+  "Dm",
+  "Cm",
+  "G/B",
+  "Am7",
+  "Dsus4"
+ ],
+ "first_bar_time": 34.2,
+ "audio": "https://www.youtube.com/watch?v=h_S_Un3YoFo"
+}

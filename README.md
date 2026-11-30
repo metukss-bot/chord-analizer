@@ -15,8 +15,21 @@ pip install -r requirements.txt
 python -m chordengine.analyze 노래.mp3 > result.json   # 코드 목록은 화면에, JSON은 파일로
 python -m tests.evaluate                               # 합성 음원 정확도 테스트
 python -m tests.real_song 야경.mp3 tests/data/yagyeong.json -v   # 실제 곡과 악보 비교 (음원은 저장소에 없음)
+python -m tests.real_songs 음원폴더/                    # tests/data 의 모든 곡 채점 (음원폴더/<이름>.mp3)
+python -m tests.fit_chart tests/data/새곡.json 새곡.mp3 --write   # 새 악보의 시작 시간·템포 맞추기
+python -m chordengine.analyze 노래.mp3 --classic        # BTC 없이 예전 방식으로 분석
 ```
 
 ## 엔진 동작 방식
-화성/타악 분리 → 박자 추적 → CQT 크로마 + 베이스 크로마 → 반 박자 단위로 코드 템플릿
-(12근음 × 메이저, 마이너, 7, maj7, m7) 점수 계산 → Viterbi 평활화 → 구간 병합, 키 추정.
+기본(BTC): 화성/타악 분리 → 박자 추적 → BTC 트랜스포머 모델(Park et al., ISMIR 2019, MIT 라이선스)이
+0.09초마다 코드 확률 계산 (170종 모델 + 메이저/마이너 모델을 섞어 씀) → 반 박자 단위로 평균 → Viterbi 평활화
+→ 베이스 크로마로 전위 코드(C/E, D/F#) 표시 → 구간 병합, 키 추정.
+모델 파일(약 12MB 2개)은 처음 실행할 때 ~/.cache/chordengine 에 받아 둡니다. torch 가 없으면 예전 방식으로 동작합니다.
+
+예전 방식(--classic): CQT 크로마 + 베이스 크로마 → 반 박자 단위로 코드 템플릿
+(12근음 × 메이저, 마이너, 7, maj7, m7, sus4, 슬래시) 점수 계산 → Viterbi 평활화 → 구간 병합, 키 추정.
+
+## 실제 곡 채점 (tests/data, 18곡 + 야경)
+소유자 악보 PDF 에서 곡마다 앞부분 8~37마디를 옮겨 적고, 유튜브 음원에 맞춰 시작 시간과 템포를 찾았습니다
+(fit_chart: 코드 엔진이 아니라 악보 코드의 음 구성과 음원 크로마가 가장 잘 맞는 위치). 0.05초 단위 시간 가중 채점.
+18곡 평균: 예전 방식 근음 63.2% / 완전 일치 28.7% → BTC 결합 근음 84.4% / 완전 일치 53.8%.

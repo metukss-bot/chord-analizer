@@ -2,3 +2,4 @@ librosa==1.0.1
 numpy==2.5.5
 soundfile
 scipy
+torch>=2.0   # BTC chord model (optional: without it the engine falls back to templates)
